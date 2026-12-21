@@ -1,0 +1,33 @@
+# v3-multistage: build and test in throwaway stages, ship only the venv and the tested code.
+
+# Stage 1: a pip-free virtual environment holding only the runtime dependencies.
+FROM python:3.14.11-slim-trixie AS builder
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+RUN python -m venv --without-pip /opt/venv
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip --python /opt/venv/bin/python install -r requirements.txt
+
+# Stage 2: add the test tools and run the tests. A failing test stops the build.
+FROM builder AS test
+COPY requirements-dev.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip --python /opt/venv/bin/python install -r requirements-dev.txt
+COPY app/ ./app/
+COPY tests/ ./tests/
+RUN /opt/venv/bin/python -m pytest -q -p no:cacheprovider
+
+# Stage 3: the image that ships: the venv from stage 1 and the code that passed stage 2.
+FROM python:3.14.11-slim-trixie AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --no-create-home --no-log-init --shell /usr/sbin/nologin app
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=test /app/app ./app/
+USER 10001:10001
+EXPOSE 8000
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
