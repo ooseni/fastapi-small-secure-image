@@ -1,0 +1,7 @@
+# Ignore everything, then allow only what the image needs.
+*
+!app
+!requirements.txt
+
+# Never ship bytecode caches, even from allowed folders.
+**/__pycache__
