@@ -8,3 +8,24 @@ Each decision records what I chose, what I compared it with, and the evidence. M
 - **Decision:** Build `v0-naive` the way a first attempt often looks: the full `python:3.14` image, `COPY . .`, pip's default cache, and no `USER`.
 - **Evidence:** v0 is 454 MB compressed and 1,310 MB unpacked, runs as root, ships `.git/` and `.venv/` inside the image, and takes about 16 seconds from container start to serving requests. Trivy finds 4,849 CVEs (570 high, 5 critical), and hadolint flags DL3042 (pip's download cache left in the image).
 - **Outcome:** nothing in v0 is meant to ship. It is the yardstick for v1 to v4.
+
+## D1: Pinned slim base image
+
+- **Context:** 93% of v0 was the full `python:3.14` base, mostly a 709 MB layer of compilers and build tools that an app installing prebuilt wheels never uses. Its floating tag also gave me Python 3.14.11 while I develop on 3.14.4.
+- **Decision:** `python:3.14.11-slim-trixie`: the same Python as v0 without the build tools, on Debian 13 ("trixie"), pinned to the full version.
+- **Alternatives:** `python:3.14-alpine` is smaller, but it swaps glibc for musl, which can change behaviour and forces source builds whenever a package has no musl wheel. Keeping the floating `3.14` tag lets the image change without any code change.
+- **Evidence:** 454 MB to 49.7 MB compressed (89% smaller), 1,310 MB to 156 MB unpacked (88% smaller), CVEs 4,849 to 205 (96% fewer), critical 5 to 0. Startup to serving took about 16 s on v0 and 3.7 s on v2 (same base as v1); these are single runs on one machine, so indicative only.
+
+## D2: Allowlist `.dockerignore` and copying only what runs
+
+- **Context:** `COPY . .` in v0 put `.git/`, `.venv/` and `.pytest_cache/` into the image, and the 48.36 MB build context was sent to Docker on every build.
+- **Decision:** `.dockerignore` ignores everything (`*`), then lets in only `app/` and `requirements.txt`, and strips `__pycache__` everywhere. The Dockerfile copies `requirements.txt` before `app/`, so code edits don't rerun `pip install`.
+- **Alternatives:** a denylist naming `.git`, `.venv` and so on leaks any new file nobody remembered to list, such as a `.env`. An allowlist fails safe: a forgotten file is left out, and a needed one that is missing breaks the build loudly.
+- **Evidence:** the build context is down to three files, and `ls -la /app` in v2 shows only `app/` and `requirements.txt`.
+
+## D3: Non-root user with a fixed UID
+
+- **Context:** v0 and v1 run as root, so code execution through the app would start with root inside the container.
+- **Decision:** a system user and group `app` with UID/GID 10001, no home and no login shell, set with numeric `USER 10001:10001`. The app files stay owned by root.
+- **Alternatives:** UID 1000 often matches the first real user on the host. A name-only `USER app` can't be checked by Kubernetes `runAsNonRoot`, which needs a number.
+- **Evidence:** `id` prints `uid=10001(app)`, and `touch /app/app/hack.py` fails with `Permission denied`. Size and CVEs are unchanged from v1 (49.7 MB, 205), so the security gain costs nothing.
