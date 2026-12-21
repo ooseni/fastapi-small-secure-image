@@ -1,7 +1,9 @@
-# Ignore everything, then allow only what the image needs.
+# Ignore everything, then allow only what the build needs.
 *
 !app
 !requirements.txt
+!tests
+!requirements-dev.txt
 
 # Never ship bytecode caches, even from allowed folders.
 **/__pycache__
