@@ -29,3 +29,10 @@ Each decision records what I chose, what I compared it with, and the evidence. M
 - **Decision:** a system user and group `app` with UID/GID 10001, no home and no login shell, set with numeric `USER 10001:10001`. The app files stay owned by root.
 - **Alternatives:** UID 1000 often matches the first real user on the host. A name-only `USER app` can't be checked by Kubernetes `runAsNonRoot`, which needs a number.
 - **Evidence:** `id` prints `uid=10001(app)`, and `touch /app/app/hack.py` fails with `Permission denied`. Size and CVEs are unchanged from v1 (49.7 MB, 205), so the security gain costs nothing.
+
+## D4: Multi-stage build with a test gate
+
+- **Context:** v2 builds and runs in one stage, so anything needed only to build or test would ship too, and nothing checks the code before the image is made.
+- **Decision:** three stages. `builder` makes a pip-free venv with only the runtime packages. `test` adds pytest and httpx2 and runs the tests. `runtime` starts again from the slim base and copies in only the venv and the code from the test stage, so every build has to pass the tests. pip's download cache lives in a BuildKit cache mount, outside every layer.
+- **Alternatives:** running the tests only outside Docker tests a different environment from the one that ships. `--no-cache-dir` also keeps the cache out of the image, but it re-downloads every package on every build: `pip install` took 375 s for v1 and 344 s for v2 on my connection.
+- **Evidence:** the build prints `5 passed`, and `python -m pytest` in the runtime image fails with `No module named pytest`. Size and CVEs match v2 (49.7 MB, 156 MB, 205), so on the same base, multi-stage adds safety rather than savings.
