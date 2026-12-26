@@ -36,3 +36,11 @@ Each decision records what I chose, what I compared it with, and the evidence. M
 - **Decision:** three stages. `builder` makes a pip-free venv with only the runtime packages. `test` adds pytest and httpx2 and runs the tests. `runtime` starts again from the slim base and copies in only the venv and the code from the test stage, so every build has to pass the tests. pip's download cache lives in a BuildKit cache mount, outside every layer.
 - **Alternatives:** running the tests only outside Docker tests a different environment from the one that ships. `--no-cache-dir` also keeps the cache out of the image, but it re-downloads every package on every build: `pip install` took 375 s for v1 and 344 s for v2 on my connection.
 - **Evidence:** the build prints `5 passed`, and `python -m pytest` in the runtime image fails with `No module named pytest`. Size and CVEs match v2 (49.7 MB, 156 MB, 205), so on the same base, multi-stage adds safety rather than savings.
+
+## D5: Distroless runtime on Debian's Python
+
+- **Context:** v3 still shipped a shell, apt, pip and 87 Debian packages the app never uses. Each one is something to patch, or a tool an attacker can use after a break-in.
+- **Decision:** a `debian:13-slim` builder installs Debian's own Python and builds the venv. The runtime is `gcr.io/distroless/python3-debian13:nonroot`, which runs as UID 65532. A separate tools venv installs the packages, so no pip ships. The entry point names `/opt/venv/bin/python`, because the distroless default is the system Python, which can't see the venv's packages.
+- **Alternatives:** keeping v3 (newer Python 3.14.11, but with a shell, apt and pip), or `python:3.14-alpine` (small, but musl; see D1).
+- **Trade-offs:** the runtime is tied to Debian's Python 3.13, so the tests run on 3.13 and the builder must stay on Debian 13. There is no shell for `docker exec`; distroless's `:debug` variant adds one when needed. apt versions aren't pinned (DL3008 ignored on purpose), because Debian replaces a version when a fix lands and an exact pin then breaks the build. The CVE count is higher, for the reason given in the size log.
+- **Evidence:** 28.3 MB compressed and 87 MB unpacked; `5 passed` on Python 3.13; `/health` answers; `docker top` shows UID 65532; `sh` fails with `executable file not found`; `python -m pip` fails with `No module named pip`.
