@@ -1,0 +1,35 @@
+# v4-distroless: the same three stages, but the image that ships has no shell and no package manager.
+
+# Stage 1: Debian 13's own Python, so the venv matches the runtime's Python 3.13.
+FROM debian:13-slim AS builder
+# hadolint ignore=DL3008
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-venv \
+ && rm -rf /var/lib/apt/lists/*
+ENV PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+RUN python3 -m venv /opt/tools \
+ && python3 -m venv --without-pip /opt/venv
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    /opt/tools/bin/pip --python /opt/venv/bin/python install -r requirements.txt
+
+# Stage 2: add the test tools and run the tests on Python 3.13. A failing test stops the build.
+FROM builder AS test
+COPY requirements-dev.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    /opt/tools/bin/pip --python /opt/venv/bin/python install -r requirements-dev.txt
+COPY app/ ./app/
+COPY tests/ ./tests/
+RUN /opt/venv/bin/python -m pytest -q -p no:cacheprovider
+
+# Stage 3: distroless runtime: Python and its libraries only, running as the built-in nonroot user.
+FROM gcr.io/distroless/python3-debian13:nonroot AS runtime
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY --from=builder /opt/venv /opt/venv
+COPY --from=test /app/app ./app/
+USER 65532:65532
+EXPOSE 8000
+ENTRYPOINT ["/opt/venv/bin/python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
