@@ -1,0 +1,5 @@
+# Deliberately broken: never ship this. It copies everything, then tries to delete the secret.
+FROM python:3.14.11-slim-trixie
+WORKDIR /app
+COPY . .
+RUN rm -f .env

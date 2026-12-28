@@ -1,0 +1,4 @@
+# Deliberately broken: a denylist that forgets to name .env.
+.git
+.venv
+docs
