@@ -44,3 +44,19 @@ Each decision records what I chose, what I compared it with, and the evidence. M
 - **Alternatives:** keeping v3 (newer Python 3.14.11, but with a shell, apt and pip), or `python:3.14-alpine` (small, but musl; see D1).
 - **Trade-offs:** the runtime is tied to Debian's Python 3.13, so the tests run on 3.13 and the builder must stay on Debian 13. There is no shell for `docker exec`; distroless's `:debug` variant adds one when needed. apt versions aren't pinned (DL3008 ignored on purpose), because Debian replaces a version when a fix lands and an exact pin then breaks the build. The CVE count is higher, for the reason given in the size log.
 - **Evidence:** 28.3 MB compressed and 87 MB unpacked; `5 passed` on Python 3.13; `/health` answers; `docker top` shows UID 65532; `sh` fails with `executable file not found`; `python -m pip` fails with `No module named pip`.
+
+## D6: Final image pinned by digest, with a health check
+
+- **Context:** a tag can move to a new image without warning, as v0 showed when `python:3.14` gave me a version I hadn't chosen. A running container also isn't always a ready one: v0 took about 16 s to start serving.
+- **Decision:** the root `Dockerfile` is v4 with both base images pinned by `@sha256` digest, plus a `HEALTHCHECK` that calls `/health` with the venv's Python, because distroless has no curl.
+- **Alternatives:** pinning tags only, as in v1 to v3. `python:3.14.11-slim-trixie` fixes the Python version, but the tag can still be rebuilt.
+- **Trade-offs:** a digest never picks up security fixes by itself, so a real project needs a bot such as Dependabot or Renovate to update it. The apt packages in the builder still aren't pinned, so two builds may not be identical.
+- **Evidence:** size and CVEs match v4 (28.3 MB, 87 MB, 261), hadolint reports nothing, and `docker compose ps` shows `healthy`.
+
+## D7: Hardened runtime with one command
+
+- **Context:** a small non-root image still runs with Docker's default permissions: a writable filesystem and a set of Linux capabilities this app never uses.
+- **Decision:** `compose.yaml` runs the container read-only, drops every capability, blocks new privileges, limits memory to 256 MB and processes to 100, and publishes the port on `127.0.0.1` only. `docker compose up --build --wait` builds, tests, starts and waits for a healthy app.
+- **Alternatives:** a long `docker run` command with the same flags, which is easy to mistype and isn't recorded in the repo.
+- **Trade-offs:** an app that needs to write files would need a `tmpfs` or a volume. `restart: unless-stopped` covers crashes, not a container that is running but unhealthy.
+- **Evidence:** writing `/app/hack.txt` fails with `Read-only file system`. The capability bounding set drops from `00000000a80425fb` to zero, and `NoNewPrivs` goes from 0 to 1.

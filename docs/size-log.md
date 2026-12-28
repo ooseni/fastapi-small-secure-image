@@ -15,6 +15,7 @@ Every version is built from a Dockerfile in `dockerfiles/` and measured the same
 | v2-nonroot | 49.7 MB | 156 MB | 205 (52/0) | app (uid 10001) | 0 | v1 plus a fixed-UID system user and `USER 10001:10001`; code stays root-owned |
 | v3-multistage | 49.7 MB | 156 MB | 205 (52/0) | app (uid 10001) | 0 | Builder, test and runtime stages; pip-free venv; tests gate the build; only the venv and the tested code ship |
 | v4-distroless | 28.3 MB | 87 MB | 261 (41/0) | nonroot (uid 65532) | 0 | Debian 13 builder with its own Python 3.13; runtime `gcr.io/distroless/python3-debian13:nonroot`: no shell, no apt, no pip |
+| final | 28.3 MB | 87 MB | 261 (41/0) | nonroot (uid 65532) | 0 | Root `Dockerfile`: v4 with both base images pinned by digest and a `HEALTHCHECK` |
 
 > **Note on v0:** it was measured with a local `.venv/` in the folder. A fresh clone has none, so rebuilding v0 there gives a smaller number. An image that changes with whatever happens to be lying in the folder is exactly the problem `.dockerignore` fixes in v1.
 
